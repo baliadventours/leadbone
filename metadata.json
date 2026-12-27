@@ -1,0 +1,6 @@
+{
+  "name": "MapLead",
+  "description": "Search Google Maps and Tripadvisor businesses by category, city, and country to collect contacts, social links, and ratings with CSV export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

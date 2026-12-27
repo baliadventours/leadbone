@@ -1,0 +1,32 @@
+# Cloudflare Workers + Static Assets (Pages) configuration for MapLead
+# Configured for one-click "Deploy to Cloudflare" automatic provisioning.
+name = "maplead"
+main = "worker/index.ts"
+compatibility_date = "2026-01-15"
+compatibility_flags = ["nodejs_compat"]
+
+# Serves the built Vite React frontend directly alongside the Worker API routes
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# Cloudflare D1 (SQLite) database binding
+# database_id is intentionally omitted so Cloudflare automatically provisions
+# a new D1 database during one-click deployment.
+[[d1_databases]]
+binding = "DB"
+database_name = "maplead-db"
+migrations_dir = "migrations"
+
+# Cloudflare R2 Object Storage bucket binding (stores CSV/JSON lead exports)
+# Automatically provisioned on your Cloudflare account during deployment.
+[[r2_buckets]]
+binding = "EXPORTS_BUCKET"
+bucket_name = "maplead-exports"
+
+# Required runtime secret — Cloudflare's Deploy button prompts you for this
+# and stores it securely as an encrypted Worker secret.
+[secrets]
+required = ["GEMINI_API_KEY"]
