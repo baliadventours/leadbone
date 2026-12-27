@@ -10,7 +10,7 @@ import {
   slugifyExportLabel,
 } from "../shared/csv.ts";
 import { enrichWebsite, normalizeUrl } from "../shared/enrich.ts";
-import { searchBusinesses } from "../shared/search.ts";
+import { resolveAiProvider, searchBusinesses } from "../shared/search.ts";
 import type {
   BusinessRecord,
   DataSource,
@@ -25,7 +25,11 @@ export interface Env {
   DB: D1Database;
   EXPORTS_BUCKET: R2Bucket;
   ASSETS: Fetcher;
-  GEMINI_API_KEY: string;
+  AI_PROVIDER?: string;
+  GEMINI_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  OPENROUTER_MODEL?: string;
+  APP_URL?: string;
 }
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{3,80}$/;
@@ -201,7 +205,13 @@ async function handleSearch(request: Request, env: Env): Promise<Response> {
 
   try {
     const query: SearchQuery = { category, city, country, source, limit };
-    const result = await searchBusinesses(query, env.GEMINI_API_KEY);
+    const result = await searchBusinesses(query, {
+      provider: env.AI_PROVIDER,
+      geminiApiKey: env.GEMINI_API_KEY,
+      openrouterApiKey: env.OPENROUTER_API_KEY,
+      openrouterModel: env.OPENROUTER_MODEL,
+      appUrl: env.APP_URL,
+    });
 
     // Record history entry in Cloudflare D1 SQLite
     if (env.DB) {
@@ -233,10 +243,13 @@ async function handleSearch(request: Request, env: Env): Promise<Response> {
   } catch (err) {
     const rawMessage = err instanceof Error ? err.message : "Failed to search businesses.";
     if (/API_KEY_INVALID|PERMISSION_DENIED|403/i.test(rawMessage)) {
+      const activeProvider = resolveAiProvider(env.AI_PROVIDER);
       return json(
         {
           error:
-            "The Gemini API key could not be verified. Check your GEMINI_API_KEY secret in Cloudflare.",
+            activeProvider === "openrouter"
+              ? "The OpenRouter API key could not be verified. Check your OPENROUTER_API_KEY secret in Cloudflare."
+              : "The Gemini API key could not be verified. Check your GEMINI_API_KEY secret in Cloudflare.",
         },
         403
       );
@@ -562,6 +575,7 @@ export default {
             runtime: "cloudflare-workers",
             d1: Boolean(env.DB),
             r2: Boolean(env.EXPORTS_BUCKET),
+            aiProvider: resolveAiProvider(env.AI_PROVIDER),
           });
         }
         if (pathname === "/api/enrich" && method === "POST") {

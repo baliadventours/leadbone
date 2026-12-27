@@ -12,6 +12,12 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
+# Non-secret environment configuration
+# Switch AI_PROVIDER to "openrouter" to use OpenRouter instead of Gemini.
+[vars]
+AI_PROVIDER = "gemini"
+OPENROUTER_MODEL = "google/gemini-2.5-flash"
+
 # Cloudflare D1 (SQLite) database binding
 # database_id is intentionally omitted so Cloudflare automatically provisions
 # a new D1 database during one-click deployment.
@@ -26,7 +32,7 @@ migrations_dir = "migrations"
 binding = "EXPORTS_BUCKET"
 bucket_name = "maplead-exports"
 
-# Required runtime secret — Cloudflare's Deploy button prompts you for this
-# and stores it securely as an encrypted Worker secret.
-[secrets]
-required = ["GEMINI_API_KEY"]
+# Secrets (set only the key matching your AI_PROVIDER via `wrangler secret put`
+# or in the Cloudflare dashboard under Settings > Variables and Secrets):
+#   - GEMINI_API_KEY      (when AI_PROVIDER = "gemini")
+#   - OPENROUTER_API_KEY  (when AI_PROVIDER = "openrouter")

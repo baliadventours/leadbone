@@ -1,3 +1,14 @@
-# Cloudflare Workers local development secrets (do NOT commit real keys).
-# Copy this file to .dev.vars and paste your Gemini API key.
+# Cloudflare Workers local development environment (do NOT commit real keys).
+# Copy this file to .dev.vars and configure the provider you want to use.
+
+# Provider switch: "gemini" (default) or "openrouter"
+AI_PROVIDER=gemini
+
+# Required when AI_PROVIDER=gemini
 GEMINI_API_KEY=your-gemini-api-key
+
+# Required when AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=your-openrouter-api-key
+
+# Optional OpenRouter model slug
+OPENROUTER_MODEL=google/gemini-2.5-flash

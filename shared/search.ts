@@ -8,10 +8,28 @@ import type {
   SocialLinks,
 } from "../src/types.ts";
 
-function createAiClient(apiKey: string): GoogleGenAI {
+export type AiProvider = "gemini" | "openrouter";
+
+export interface SearchProviderConfig {
+  provider?: string;
+  geminiApiKey?: string;
+  openrouterApiKey?: string;
+  openrouterModel?: string;
+  appUrl?: string;
+}
+
+export const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash";
+
+export function resolveAiProvider(raw: string | undefined): AiProvider {
+  const normalized = (raw ?? "").trim().toLowerCase();
+  if (normalized === "openrouter") return "openrouter";
+  return "gemini";
+}
+
+function createAiClient(apiKey: string | undefined): GoogleGenAI {
   if (!apiKey || !apiKey.trim()) {
     throw new Error(
-      "GEMINI_API_KEY is not configured. Add it as a Cloudflare secret (wrangler secret put GEMINI_API_KEY) or in Settings > Secrets."
+      "GEMINI_API_KEY is not configured. Set it as a Cloudflare secret or switch AI_PROVIDER=openrouter with OPENROUTER_API_KEY."
     );
   }
   return new GoogleGenAI({
@@ -227,13 +245,10 @@ async function runMapsGrounding(
   }
 }
 
-async function runSearchGrounding(
-  ai: GoogleGenAI,
-  query: SearchQuery
-): Promise<{
-  candidates: RawBusinessCandidate[];
-  citations: Array<{ title: string; url: string }>;
-}> {
+const SEARCH_SYSTEM_INSTRUCTION =
+  "You are a precise B2B local business researcher. Return strictly verified real businesses grounded in live search results. Never fabricate emails, phone numbers, URLs, or ratings. Output only the JSON array inside a single ```json code block.";
+
+function buildSearchPrompt(query: SearchQuery): string {
   const sourceInstruction =
     query.source === "tripadvisor"
       ? `Focus specifically on real businesses listed on Tripadvisor for "${query.category}" in ${query.city}, ${query.country}. Include each business's Tripadvisor URL.`
@@ -241,7 +256,7 @@ async function runSearchGrounding(
         ? `Focus specifically on real businesses listed on Google Maps for "${query.category}" in ${query.city}, ${query.country}.`
         : `Find real businesses listed on Google Maps and/or Tripadvisor for "${query.category}" in ${query.city}, ${query.country}. Merge duplicates across both platforms and include both URLs when found.`;
 
-  const prompt = [
+  return [
     sourceInstruction,
     `Return ONLY a valid JSON array of up to ${query.limit} real businesses. Do not invent or guess any phone numbers, emails, websites, ratings, or URLs — use "" or null when not publicly verified in search results.`,
     `Each object must follow this exact shape:`,
@@ -260,12 +275,19 @@ async function runSearchGrounding(
     `  "notes": "Short 1-sentence description of what they offer"`,
     `}`,
   ].join("\n");
+}
 
+async function runSearchGrounding(
+  ai: GoogleGenAI,
+  query: SearchQuery
+): Promise<{
+  candidates: RawBusinessCandidate[];
+  citations: Array<{ title: string; url: string }>;
+}> {
   const interaction = await ai.interactions.create({
     model: "gemini-helium",
-    system_instruction:
-      "You are a precise B2B local business researcher. Return strictly verified real businesses grounded in live search results. Never fabricate emails, phone numbers, URLs, or ratings. Output only the JSON array inside a single ```json code block.",
-    input: prompt,
+    system_instruction: SEARCH_SYSTEM_INSTRUCTION,
+    input: buildSearchPrompt(query),
     tools: [{ type: "google_search" }],
     generation_config: { thinking_level: "low" },
     store: false,
@@ -296,6 +318,108 @@ async function runSearchGrounding(
           }
         }
       }
+    }
+  }
+
+  return { candidates: parsed, citations };
+}
+
+async function runOpenRouterSearch(
+  query: SearchQuery,
+  apiKey: string | undefined,
+  modelName: string | undefined,
+  appUrl: string | undefined
+): Promise<{
+  candidates: RawBusinessCandidate[];
+  citations: Array<{ title: string; url: string }>;
+}> {
+  if (!apiKey || !apiKey.trim()) {
+    throw new Error(
+      "OPENROUTER_API_KEY is not configured. Set it as a Cloudflare secret or in .dev.vars / Settings > Secrets."
+    );
+  }
+
+  const model = (modelName ?? "").trim() || DEFAULT_OPENROUTER_MODEL;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey.trim()}`,
+    "Content-Type": "application/json",
+    "X-Title": "MapLead",
+  };
+  if (appUrl && /^https?:\/\//i.test(appUrl.trim())) {
+    headers["HTTP-Referer"] = appUrl.trim();
+  }
+
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: SEARCH_SYSTEM_INSTRUCTION },
+        { role: "user", content: buildSearchPrompt(query) },
+      ],
+      plugins: [{ id: "web", max_results: 15 }],
+      temperature: 0.1,
+    }),
+  });
+
+  if (!response.ok) {
+    let errText = `OpenRouter request failed (${response.status}).`;
+    try {
+      const errBody = (await response.json()) as {
+        error?: { message?: string };
+      };
+      if (errBody?.error?.message) {
+        errText = errBody.error.message;
+      }
+    } catch {
+      // keep status message
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(`API_KEY_INVALID: ${errText}`);
+    }
+    if (response.status === 429) {
+      throw new Error(`RESOURCE_EXHAUSTED: ${errText}`);
+    }
+    throw new Error(errText);
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{
+      message?: {
+        content?: string | Array<{ type?: string; text?: string }>;
+        annotations?: Array<{
+          type?: string;
+          url_citation?: { url?: string; title?: string };
+          url?: string;
+          title?: string;
+        }>;
+      };
+    }>;
+  };
+
+  const message = payload.choices?.[0]?.message;
+  const rawText =
+    typeof message?.content === "string"
+      ? message.content
+      : Array.isArray(message?.content)
+        ? message.content
+            .filter((part) => part?.type === "text" && typeof part.text === "string")
+            .map((part) => part.text)
+            .join("\n")
+        : "";
+
+  const parsed = extractJsonArray(rawText) as RawBusinessCandidate[];
+
+  const citations: Array<{ title: string; url: string }> = [];
+  const seenUrls = new Set<string>();
+  for (const ann of message?.annotations ?? []) {
+    if (ann?.type !== "url_citation") continue;
+    const url = ann.url_citation?.url ?? ann.url ?? "";
+    const title = ann.url_citation?.title ?? ann.title ?? url;
+    if (url && !seenUrls.has(url)) {
+      seenUrls.add(url);
+      citations.push({ title, url });
     }
   }
 
@@ -340,18 +464,36 @@ async function runWithConcurrency<T>(
 
 export async function searchBusinesses(
   query: SearchQuery,
-  apiKey: string
+  config: SearchProviderConfig
 ): Promise<SearchResponse> {
-  const ai = createAiClient(apiKey);
+  const provider = resolveAiProvider(config.provider);
   const warnings: string[] = [];
   const shouldUseMaps = query.source === "both" || query.source === "google_maps";
 
-  const [searchResult, mapsResult] = await Promise.all([
-    runSearchGrounding(ai, query),
-    shouldUseMaps ? runMapsGrounding(ai, query) : Promise.resolve({ places: [] }),
-  ]);
+  let searchResult: {
+    candidates: RawBusinessCandidate[];
+    citations: Array<{ title: string; url: string }>;
+  };
+  let mapsResult: { places: MapsPlaceEntry[]; warning?: string } = { places: [] };
 
-  if ("warning" in mapsResult && mapsResult.warning) {
+  if (provider === "openrouter") {
+    searchResult = await runOpenRouterSearch(
+      query,
+      config.openrouterApiKey,
+      config.openrouterModel,
+      config.appUrl
+    );
+  } else {
+    const ai = createAiClient(config.geminiApiKey);
+    const [sRes, mRes] = await Promise.all([
+      runSearchGrounding(ai, query),
+      shouldUseMaps ? runMapsGrounding(ai, query) : Promise.resolve({ places: [] }),
+    ]);
+    searchResult = sRes;
+    mapsResult = mRes;
+  }
+
+  if (mapsResult.warning) {
     warnings.push(mapsResult.warning);
   }
 

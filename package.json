@@ -19,8 +19,17 @@
   },
   "cloudflare": {
     "bindings": {
+      "AI_PROVIDER": {
+        "description": "Search provider switch: 'gemini' (default) or 'openrouter'."
+      },
       "GEMINI_API_KEY": {
-        "description": "Gemini API key used server-side for grounded Google Maps and Tripadvisor business lookups."
+        "description": "Gemini API key used when AI_PROVIDER=gemini for grounded Google Maps and Tripadvisor lookups."
+      },
+      "OPENROUTER_API_KEY": {
+        "description": "OpenRouter API key used when AI_PROVIDER=openrouter (with live web search enabled)."
+      },
+      "OPENROUTER_MODEL": {
+        "description": "Optional OpenRouter model slug (default: google/gemini-2.5-flash)."
       }
     }
   },

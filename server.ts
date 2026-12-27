@@ -11,7 +11,7 @@ import {
   slugifyExportLabel,
 } from "./shared/csv.ts";
 import { enrichWebsite, normalizeUrl } from "./shared/enrich.ts";
-import { searchBusinesses } from "./shared/search.ts";
+import { resolveAiProvider, searchBusinesses } from "./shared/search.ts";
 import type {
   BusinessRecord,
   DataSource,
@@ -34,6 +34,7 @@ app.get("/api/health", (_req, res) => {
     runtime: "node-preview",
     d1: true,
     r2: true,
+    aiProvider: resolveAiProvider(process.env.AI_PROVIDER),
   });
 });
 
@@ -61,7 +62,13 @@ app.post("/api/search", async (req, res) => {
     }
 
     const query: SearchQuery = { category, city, country, source, limit };
-    const result = await searchBusinesses(query, process.env.GEMINI_API_KEY ?? "");
+    const result = await searchBusinesses(query, {
+      provider: process.env.AI_PROVIDER,
+      geminiApiKey: process.env.GEMINI_API_KEY,
+      openrouterApiKey: process.env.OPENROUTER_API_KEY,
+      openrouterModel: process.env.OPENROUTER_MODEL,
+      appUrl: process.env.APP_URL,
+    });
 
     localStore.addHistory({
       id: `hist_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
@@ -77,9 +84,12 @@ app.post("/api/search", async (req, res) => {
     console.error("Search error:", err);
     const rawMessage = err instanceof Error ? err.message : "Failed to search businesses.";
     if (/API_KEY_INVALID|PERMISSION_DENIED|403/i.test(rawMessage)) {
+      const activeProvider = resolveAiProvider(process.env.AI_PROVIDER);
       res.status(403).json({
         error:
-          "The API key could not be verified. Please check your key in Settings > Secrets.",
+          activeProvider === "openrouter"
+            ? "The OpenRouter API key could not be verified. Please check OPENROUTER_API_KEY in Settings > Secrets."
+            : "The API key could not be verified. Please check your key in Settings > Secrets.",
       });
       return;
     }

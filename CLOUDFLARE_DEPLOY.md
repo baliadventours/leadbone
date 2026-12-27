@@ -2,7 +2,18 @@
 
 MapLead uses **Cloudflare Workers with Static Assets** (`wrangler.toml`), **D1** (SQLite database), and **R2** (object storage for CSV/JSON exports).
 
-> Note: Cloudflare's object storage service is called **R2** (configured under `[[r2_buckets]]` in `wrangler.toml`).
+## Switching Between Gemini and OpenRouter (ENV)
+
+All API calls stay server-side inside the Worker. Choose your provider with environment variables in Cloudflare (**Settings → Variables and Secrets**) or `.dev.vars` locally:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `AI_PROVIDER` | `gemini` | Set to `gemini` or `openrouter` |
+| `GEMINI_API_KEY` | — | Secret required when `AI_PROVIDER=gemini` |
+| `OPENROUTER_API_KEY` | — | Secret required when `AI_PROVIDER=openrouter` |
+| `OPENROUTER_MODEL` | `google/gemini-2.5-flash` | Optional OpenRouter model slug (uses live web search plugin) |
+
+You can verify which provider is active by opening `/api/health`.
 
 ## Option A: One-Click Deploy Button (Recommended)
 
@@ -11,8 +22,8 @@ MapLead uses **Cloudflare Workers with Static Assets** (`wrangler.toml`), **D1**
    ```text
    https://deploy.workers.cloudflare.com/?url=https://github.com/YOUR_GITHUB_USERNAME/maplead
    ```
-   *(This button is also included in `README.md`.)*
-3. Cloudflare detects `wrangler.toml` automatically, provisions **D1 (`maplead-db`)** and **R2 (`maplead-exports`)**, prompts you for **`GEMINI_API_KEY`**, runs the build and D1 migration, and connects your Git repo so every future push deploys automatically.
+3. Cloudflare detects `wrangler.toml` automatically, provisions **D1 (`maplead-db`)** and **R2 (`maplead-exports`)**, runs the build and D1 migration, and connects your Git repo so every future push deploys automatically.
+4. Set `GEMINI_API_KEY` (default) or switch `AI_PROVIDER=openrouter` and set `OPENROUTER_API_KEY`.
 
 ## Option B: GitHub Actions Auto-Deploy
 
@@ -22,18 +33,14 @@ Add these secrets in your GitHub repository under **Settings → Secrets and var
 - `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit + D1 Edit + R2 Edit permissions)
 - `CLOUDFLARE_ACCOUNT_ID`
 
-And set your Gemini API key once in Cloudflare:
-```bash
-npx wrangler secret put GEMINI_API_KEY
-```
-
 ## Option C: Manual CLI Deploy
 
 ```bash
 npm install
 npx wrangler login
+# Choose one:
 npx wrangler secret put GEMINI_API_KEY
+# OR for OpenRouter:
+npx wrangler secret put OPENROUTER_API_KEY
 npm run cf:deploy
 ```
-
-Because `database_id` is omitted in `wrangler.toml`, Wrangler automatically provisions both the D1 database and R2 bucket on first deploy, applies `migrations/0001_initial.sql`, and publishes the frontend and `/api/*` backend together.

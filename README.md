@@ -13,7 +13,7 @@ Click the button below to deploy your instance directly into your Cloudflare acc
 The deploy button reads `wrangler.toml` and automatically:
 - Provisions your **D1 SQLite database** (`maplead-db`) and applies schema migrations
 - Provisions your **R2 bucket** (`maplead-exports`) for archived CSV/JSON exports
-- Prompts you for your **`GEMINI_API_KEY`** and stores it securely as an encrypted Worker secret
+- Lets you configure **`GEMINI_API_KEY`** (default `AI_PROVIDER=gemini`) or switch to **OpenRouter** by setting `AI_PROVIDER=openrouter` with **`OPENROUTER_API_KEY`** (optional `OPENROUTER_MODEL`, default `google/gemini-2.5-flash`)
 - Connects your Git repository so every push to `main` redeploys automatically
 
 For detailed step-by-step instructions and GitHub Actions CI setup, see [CLOUDFLARE_DEPLOY.md](./CLOUDFLARE_DEPLOY.md).
